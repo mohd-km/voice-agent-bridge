@@ -1,12 +1,10 @@
-# oss-voice-agent-bridge
+# AI Voice Desk
 
-> **Open-source edition:** This is a standalone open-source version adapted from the private system I run daily. My personal setup is more complex and wired into private accounts and custom automations, so I stripped out the private layers and packaged the core functionality here so anyone can run it on their own machine.
+A phone assistant that takes guest messages and gives the owner access to tools like calendar checks and reminders.
 
-Live interactive showcase and call demo: [voice.mohammed-km.in](https://voice.mohammed-km.in)
+The standalone edition grew out of the calling tools in the [Digital Brain project](https://brain.mohammed-km.in). It connects Twilio or Plivo to ElevenLabs Conversational AI or OpenAI Realtime, with separate call flows for the owner and guests.
 
-I built this phone bridge as part of my personal AI system and use it daily. I cleaned it up and released it as a standalone open-source tool, so you can try it on your own PC.
-
-It connects Twilio or Plivo voice streams to ElevenLabs Conversational AI or OpenAI Realtime over WebSockets, with two separate call lanes: one for you, and one for everyone else.
+[Try the demo](https://voice.mohammed-km.in) · [Mohammed KM Projects](https://www.mohammed-km.in/projects)
 
 ## Architecture
 
