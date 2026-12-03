@@ -1,6 +1,6 @@
 # oss-voice-agent-bridge
 
-> This is a phone bridge I built and have been using daily to talk to my AI assistant on calls while keeping external callers in a safe guest lane. I decided to clean it up and open source a standalone version now so other people can self-host it.
+> **Open-source edition:** This is a standalone open-source version adapted from the private system I run daily. My personal setup is more complex and wired into private accounts and custom automations, so I stripped out the private layers and packaged the core functionality here so anyone can run it on their own machine.
 
 Live interactive showcase and call demo: [voice.mohammed-km.in](https://voice.mohammed-km.in)
 
