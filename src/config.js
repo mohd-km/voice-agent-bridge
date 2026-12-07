@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { createContactDirectory, loadContactDirectory } from './contacts.js';
 import { isPhone } from './telephony.js';
 
 const defaultFaq = {
@@ -34,8 +35,12 @@ export async function readConfig(env = process.env) {
     throw new Error('PUBLIC_FAQ_FILE must contain up to 32 topic-to-answer strings');
   }
 
+  const contacts = env.CONTACTS_FILE
+    ? await loadContactDirectory(env.CONTACTS_FILE)
+    : createContactDirectory();
+
   const config = {
-    host: env.HOST || '127.0.0.1', port, carrier, origin, owners, faq, voice,
+    host: env.HOST || '127.0.0.1', port, carrier, origin, owners, faq, contacts, voice,
     secret: required('TELEPHONY_AUTH_TOKEN'), dataDir: env.DATA_DIR || './data',
   };
   if (voice === 'elevenlabs') {

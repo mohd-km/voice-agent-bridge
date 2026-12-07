@@ -4,8 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { readConfig } from './config.js';
+import { createContactDirectory } from './contacts.js';
 import { createBridgeServer } from './server.js';
 import { signature } from './telephony.js';
+import { summarizeTimings } from './timings.js';
 import { canUpgrade, connect, upgrade } from './websocket.js';
 
 const DEMO_SECRET = 'demo-signing-secret';
@@ -105,6 +107,9 @@ async function runCall({ port, voiceMock, dataDir, from, callSid, streamSid, sce
 
   const audioReceived = new Promise(resolve => {
     peer.on('message', msg => {
+      if (msg.event === 'mark' && msg.mark?.name) {
+        peer.send({ event: 'mark', streamSid, mark: { name: msg.mark.name } });
+      }
       if (msg.event === 'media' && msg.media?.payload) resolve(msg.media.payload);
     });
   });
@@ -172,6 +177,9 @@ async function main() {
     DATA_DIR: dataDir,
   });
   config.voiceUrl = `ws://127.0.0.1:${voicePort}`;
+  config.contacts = createContactDirectory([
+    { name: 'Alex Rivera', phone: '+15550100200', company: 'Northwind Studio', role: 'Producer' },
+  ]);
 
   const bridge = createBridgeServer(config, {
     onSummary: info => summaries.push(info),
@@ -246,7 +254,15 @@ async function main() {
       for (const item of summaries) {
         const file = join(dataDir, `${item.lane}-summaries`, `${item.summaryId}.json`);
         const content = JSON.parse(await readFile(file, 'utf8'));
-        console.log(`${item.callId} [${item.lane}]: ${content.summary} (actions: ${content.actions.length})`);
+        const who = content.contact ? ` (${content.contact.name}, ${content.contact.company})` : '';
+        console.log(`${item.callId} [${item.lane}]${who}: ${content.summary} (actions: ${content.actions.length})`);
+      }
+      const timingSummary = await summarizeTimings(dataDir);
+      console.log('\n--- Turn Latency Summary (ms) ---');
+      for (const [lane, stats] of Object.entries(timingSummary)) {
+        if (stats.first_answer_played.samples) {
+          console.log(`${lane}: samples=${stats.first_answer_played.samples}, median=${stats.first_answer_played.median_ms}ms, p95=${stats.first_answer_played.p95_ms}ms`);
+        }
       }
     }
   } finally {

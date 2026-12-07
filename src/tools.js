@@ -103,6 +103,9 @@ export function createCall(call, store, faq, onError) {
       collection = 'guest-inbox';
       record.kind = name;
       record.caller = call.caller;
+      if (call.contact?.name) record.callerName = call.contact.name;
+      if (call.contact?.company) record.callerCompany = call.contact.company;
+      if (call.contact?.role) record.callerRole = call.contact.role;
       record.text = (args.message ?? args.reason).trim();
       if (name === 'request_callback' && !call.caller) {
         return failure('caller_unknown', 'There is no callback number on this call. I can take a message.');
@@ -136,14 +139,17 @@ export function createCall(call, store, faq, onError) {
         || typeof text !== 'string' || !text.trim()) return;
       transcript.push({ role, text: text.trim().slice(0, 1000) });
     },
-    finish(reason) {
+    finish(reason, timings = null) {
       ended ??= (async () => {
         await Promise.all(invocations.values());
         const excerpt = transcript.find(turn => turn.role === 'caller')?.text.slice(0, 200);
         const summary = {
-          callId: call.id, lane: call.lane, startedAt, endedAt: new Date().toISOString(), reason,
+          callId: call.id, lane: call.lane,
+          ...(call.contact && { contact: call.contact }),
+          startedAt, endedAt: new Date().toISOString(), reason,
           summary: excerpt ? `First caller turn: ${excerpt}` : 'No caller transcript was received.',
           actions, transcript,
+          ...(timings && { timings }),
         };
         return store.write(`${call.lane}-summaries`, summary);
       })();

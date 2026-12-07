@@ -42,13 +42,19 @@ npm run demo -- --once
 
 Or run `npm run demo` for an interactive menu. The demo boots the real HTTP/WebSocket bridge and a local mock voice server, then runs two calls:
 
-1. **Owner call (`+15550100100`)**: verifies the webhook signature, opens the owner lane, runs `add_task` and `dispatch_job`, and writes an owner summary.
-2. **Guest call (`+15550100200`)**: verifies the webhook signature, opens the guest lane, answers a `public_faq` question, blocks an attempted `add_task` call with `forbidden`, saves a message with `take_message`, and writes a guest summary.
+1. **Owner call (`+15550100100`)**: verifies the webhook signature, opens the owner lane, runs `add_task` and `dispatch_job`, records turn latency, and writes an owner summary.
+2. **Guest call (`+15550100200`)**: verifies the webhook signature, matches the caller against a local demo contact directory, opens the guest lane, answers a `public_faq` question, blocks an attempted `add_task` call with `forbidden`, saves a message with `take_message`, and writes a guest summary.
 
 Run the unit and integration tests anytime:
 
 ```bash
 npm test
+```
+
+Inspect recent call-turn and barge-in latency metrics from `DATA_DIR/timings.jsonl`:
+
+```bash
+npm run timings
 ```
 
 ## Setup Guide
@@ -92,6 +98,8 @@ Prompt instructions alone are not a security boundary. The bridge enforces lane 
 - **Strict owner matching**: a call only enters the `owner` lane when `From` matches `OWNER_PHONE_NUMBERS`, `Direction` is `inbound`, and no forwarding headers (`ForwardedFrom`, `Diversion`, `RedirectingNumber`, `ParentCallSid`, `ALegUUID`) are present.
 - **Separate tool tables**: `guest` callers only see `public_faq`, `take_message`, and `request_callback`. Even if a model tries to call `add_task`, `set_reminder`, or `dispatch_job`, the bridge returns `forbidden`.
 - **Separate ElevenLabs agents**: when using ElevenLabs, the config loader refuses to start if `VOICE_AGENT_ID` and `VOICE_GUEST_AGENT_ID` are the same.
+- **Safe local contact matching**: an optional `CONTACTS_FILE` JSON directory resolves normalized E.164 numbers to sanitized caller metadata for post-call summaries and guest inbox records. If two different contacts share one number, the lookup returns `null` rather than guessing, and guest tools never return private contact fields to the caller.
+- **Turn-latency and barge-in telemetry**: the bridge marks the first spoken audio chunk per caller turn (`mark` on Twilio, `checkpoint` on Plivo) and logs `first_answer_played` and `audio_cleared` timings to `DATA_DIR/timings.jsonl` with `0600` permissions. Run `npm run timings` (or `npm run timings -- --hours 24`) to inspect median and p95 latency per lane.
 - **Atomic local storage**: tasks, reminders, async jobs, guest messages, and post-call summaries are written atomically to `DATA_DIR` with `0700`/`0600` permissions.
 
 ## Optional: running on a cloud server

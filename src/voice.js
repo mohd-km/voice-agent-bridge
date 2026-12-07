@@ -4,8 +4,9 @@ import { connect } from './websocket.js';
 
 export function laneInstructions(lane) {
   if (lane === 'owner') {
-    return 'You are the owner phone assistant. Keep replies brief and spoken-friendly. '
-      + 'Use add_task for tasks, set_reminder for timed reminders, and dispatch_job for longer work.';
+    return 'You are the owner phone assistant. Put the confirmed result first in one short, calm sentence. '
+      + 'Use add_task for tasks, set_reminder for timed reminders, and dispatch_job for longer work. '
+      + 'Never announce a queued job before the tool confirms it.';
   }
   return 'You are a public guest phone assistant. Never disclose private information. '
     + 'Use public_faq for public answers, take_message to leave a note, or request_callback for a return call.';
@@ -36,7 +37,12 @@ function safeArgs(raw) {
   }
 }
 
-export async function openVoiceSession(config, call, session, { onAudio, onClear, onClose, onError }) {
+export async function openVoiceSession(
+  config,
+  call,
+  session,
+  { onAudio, onClear, onClose, onError, onCallerTurn = () => {}, onAssistantText = () => {} }
+) {
   const peer = await connect(voiceEndpoint(config, call.lane), { headers: voiceHeaders(config) });
   let closed = false;
 
@@ -72,11 +78,15 @@ export async function openVoiceSession(config, call, session, { onAudio, onClear
         return;
       }
       if (msg.type === 'user_transcript') {
-        session.note('caller', msg.user_transcription_event?.user_transcript);
+        const text = msg.user_transcription_event?.user_transcript;
+        if (typeof text === 'string' && text.trim()) onCallerTurn(text);
+        session.note('caller', text);
         return;
       }
       if (msg.type === 'agent_response') {
-        session.note('assistant', msg.agent_response_event?.agent_response);
+        const text = msg.agent_response_event?.agent_response;
+        if (typeof text === 'string' && text.trim()) onAssistantText(text);
+        session.note('assistant', text);
         return;
       }
       if (msg.type === 'client_tool_call' && msg.client_tool_call) {
@@ -121,10 +131,12 @@ export async function openVoiceSession(config, call, session, { onAudio, onClear
       return;
     }
     if (msg.type === 'conversation.item.input_audio_transcription.completed') {
+      if (typeof msg.transcript === 'string' && msg.transcript.trim()) onCallerTurn(msg.transcript);
       session.note('caller', msg.transcript);
       return;
     }
     if (msg.type === 'response.audio_transcript.done' || msg.type === 'response.output_audio_transcript.done') {
+      if (typeof msg.transcript === 'string' && msg.transcript.trim()) onAssistantText(msg.transcript);
       session.note('assistant', msg.transcript);
       return;
     }

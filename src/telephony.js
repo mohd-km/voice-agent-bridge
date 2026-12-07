@@ -78,3 +78,17 @@ export function outputAudio(provider, streamId, payload) {
 export function clearAudio(provider, streamId) {
   return provider === 'twilio' ? { event: 'clear', streamSid: streamId } : { event: 'clearAudio', streamId };
 }
+
+export function playbackMark(provider, streamId, name) {
+  if (provider === 'twilio') return { event: 'mark', streamSid: streamId, mark: { name } };
+  return { event: 'checkpoint', streamId, name };
+}
+
+export function playbackAckName(provider, message) {
+  if (provider === 'twilio') return message.event === 'mark' ? message.mark?.name || null : null;
+  return message.event === 'playedStream' ? message.name || null : null;
+}
+
+export function isClearAck(provider, message, streamId) {
+  return provider === 'plivo' && message.event === 'clearedAudio' && message.streamId === streamId;
+}
