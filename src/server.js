@@ -1,5 +1,9 @@
 import { createServer as createHttpServer } from 'node:http';
-import { answerXml, clearAudio, identify, isAudio, outputAudio, streamStart, verifySignature } from './telephony.js';
+import {
+  answerXml, clearAudio, identify, isAudio, isClearAck, outputAudio,
+  playbackAckName, playbackMark, streamStart, verifySignature,
+} from './telephony.js';
+import { appendTimingEvent, createTimingTracker } from './timings.js';
 import { createCall, createStore } from './tools.js';
 import { openVoiceSession } from './voice.js';
 import { canUpgrade, upgrade } from './websocket.js';
@@ -64,11 +68,13 @@ export function createBridgeServer(config, { store = createStore(config.dataDir)
         return;
       }
 
-      const call = identify(config.carrier, fields, config.owners);
-      if (!call) {
+      const identified = identify(config.carrier, fields, config.owners);
+      if (!identified) {
         writeJson(res, 400, { error: 'invalid_call' });
         return;
       }
+      const contact = identified.caller ? config.contacts?.lookup(identified.caller) ?? null : null;
+      const call = contact ? Object.freeze({ ...identified, contact }) : identified;
 
       const existing = calls.get(call.id);
       if (existing?.timer) clearTimeout(existing.timer);
@@ -105,6 +111,16 @@ export function createBridgeServer(config, { store = createStore(config.dataDir)
 
     const peer = upgrade(req, socket, head);
     const session = createCall(entry.call, store, config.faq, msg => log(`[${callId}] ${msg}`));
+    const timingWrites = [];
+    const tracker = createTimingTracker({
+      lane: entry.call.lane,
+      callId,
+      onEvent: event => {
+        timingWrites.push(
+          appendTimingEvent(config.dataDir, event).catch(err => log(`[${callId}] timing log failed: ${err.message}`))
+        );
+      },
+    });
     let streamId = null;
     let upstream = null;
     let finishing = false;
@@ -115,9 +131,12 @@ export function createBridgeServer(config, { store = createStore(config.dataDir)
       calls.delete(callId);
       if (upstream) upstream.close();
       peer.close(1000);
-      session.finish(reason).then(summaryId => {
-        if (onSummary) onSummary({ callId, lane: entry.call.lane, summaryId });
-      }).catch(err => log(`[${callId}] summary failed: ${err.message}`));
+      const timings = tracker.finish();
+      Promise.allSettled(timingWrites)
+        .then(() => session.finish(reason, timings.turns || timings.carrier_clear_ack_ms.length ? timings : null))
+        .then(summaryId => {
+          if (onSummary) onSummary({ callId, lane: entry.call.lane, summaryId });
+        }).catch(err => log(`[${callId}] summary failed: ${err.message}`));
     };
 
     peer.on('close', () => closeAll('telephony_closed'));
@@ -131,11 +150,18 @@ export function createBridgeServer(config, { store = createStore(config.dataDir)
         try {
           upstream = await openVoiceSession(config, entry.call, session, {
             onAudio: payload => {
-              if (streamId) peer.send(outputAudio(config.carrier, streamId, payload));
+              if (!streamId) return;
+              peer.send(outputAudio(config.carrier, streamId, payload));
+              const markName = tracker.onAssistantAudio();
+              if (markName) peer.send(playbackMark(config.carrier, streamId, markName));
             },
             onClear: () => {
-              if (streamId) peer.send(clearAudio(config.carrier, streamId));
+              if (!streamId) return;
+              tracker.onClearSent();
+              peer.send(clearAudio(config.carrier, streamId));
             },
+            onCallerTurn: () => tracker.onCallerTurn(),
+            onAssistantText: text => tracker.onAssistantResponse(text),
             onClose: reason => closeAll(reason),
             onError: message => log(`[${callId}] ${message}`),
           });
@@ -148,6 +174,17 @@ export function createBridgeServer(config, { store = createStore(config.dataDir)
 
       if (msg.event === 'media' && streamId && upstream && isAudio(msg.media?.payload)) {
         upstream.sendAudio(msg.media.payload);
+        return;
+      }
+
+      const ackName = playbackAckName(config.carrier, msg);
+      if (ackName) {
+        tracker.onPlaybackAck(ackName);
+        return;
+      }
+
+      if (streamId && isClearAck(config.carrier, msg, streamId)) {
+        tracker.onClearAck();
         return;
       }
 
