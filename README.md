@@ -136,6 +136,14 @@ In my own setup, this bridge is the phone front door to my [Digital Brain Archit
 
 ## Part of the Digital Brain Architecture
 
+[Digital Brain Architecture](https://brain.mohammed-km.in/) maps both workflows.
+
+In the connected system, one tap on the Live Voice waveform in [Input Engine](https://input.mohammed-km.in/) hands off to [AI Voice Desk](https://voice.mohammed-km.in/) with the current app context already loaded. A no-redial guard blocks repeat calls.
+
+[Memory Hub](https://hub.mohammed-km.in/), [Research Desk](https://desk.mohammed-km.in/) and [Build Pipeline](https://builder.mohammed-km.in/) share a cross-app Hub and quick-task routing. One Idea Recommendation Engine suggests tasks, projects, research and builds.
+
+Each open-source edition runs independently.
+
 Start with the full system map: **[Digital Brain Architecture (brain.mohammed-km.in)](https://brain.mohammed-km.in)**
 
 Think of the Digital Brain as the **DNA of your information**: a portable Markdown folder of memory, rules, and project state that can be cloned across multiple machines (a dual-computing setup with your local PC and an optional cloud server) and orchestrated by your coding agents (Claude Code, Codex, Gemini, Antigravity).
