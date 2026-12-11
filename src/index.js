@@ -1,7 +1,10 @@
 import { readConfig } from './config.js';
 import { createBridgeServer } from './server.js';
 
+import { startConfiguredCallbacks } from './callback-worker.js';
+
 const config = await readConfig();
+const stopCallbacks = process.env.CALLBACK_ADAPTER ? startConfiguredCallbacks() : () => {};
 const server = createBridgeServer(config);
 
 server.listen(config.port, config.host, () => {
@@ -10,6 +13,7 @@ server.listen(config.port, config.host, () => {
 
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, () => {
+    stopCallbacks();
     server.close(() => process.exit(0));
   });
 }

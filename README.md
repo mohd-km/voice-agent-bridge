@@ -152,3 +152,30 @@ From a software standpoint, each repository below is intentionally shipped as an
 | **Personal Network and People Graph** | Human-first personal CRM for circles, warm intro paths, meeting prep, and opportunities | [people.mohammed-km.in](https://people.mohammed-km.in) | [mohd-km/people-network](https://github.com/mohd-km/people-network) |
 | **Telegram Agent Control Desk** | Mobile chat front door with allowlist auth, inline Approve/Decline buttons, and briefings | [telegram.mohammed-km.in](https://telegram.mohammed-km.in) | [mohd-km/telegram-agent](https://github.com/mohd-km/telegram-agent) |
 | **AI Voice Desk Bridge** **(this repo)** | Real-time phone front door with strict Owner vs. Guest lanes and mid-call tool calling | [voice.mohammed-km.in](https://voice.mohammed-km.in) | [mohd-km/voice-agent-bridge](https://github.com/mohd-km/voice-agent-bridge) |
+
+## Optional local callback worker
+
+On a POSIX host, create a private directory on a local filesystem that
+supports hard links and directory fsync. Set `LOCAL_HUB_DIR` to its absolute
+path in the bridge and any compatible local app that can request callbacks.
+Set `CALLBACK_ADAPTER` to the absolute path of your own executable. The
+existing webhook and streaming flows operate independently of this worker.
+Use `npm run callback-worker` to process the local queue without starting a
+webhook listener or configuring inbound calling credentials.
+
+The worker passes one JSON line on standard input with `key`, `app`,
+`surface`, `noRedial: true`, and, where applicable, `subjectId`. The adapter must use its own
+configured destination and issue at most one call per invocation, without
+automatic retries. Configure its credentials separately. Exit zero once
+the request has been submitted. On error or timeout, the worker records
+an uncertain outcome and leaves the claim in place.
+
+A callback is scoped to one app surface or one stable record ID for the
+life of the ledger. The worker syncs an exclusive claim to disk before
+launching the adapter. Concurrent workers, repeat requests, interrupted
+dispatches and restarts all consult that claim. Keep the request, claim
+and outcome directories under the same root. Restoring an older snapshot
+of that root loses its later claims and voids the no-redial guarantee.
+
+`npm test` exercises the worker through injected adapters and local child
+processes that write synthetic receipts.
