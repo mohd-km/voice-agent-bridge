@@ -1,10 +1,10 @@
-# AI Voice Desk
+# Call Agent (Voice Agent Bridge)
 
-A phone assistant that takes guest messages and gives the owner access to tools like calendar checks and reminders.
+A three-lane telephony assistant handling owner inbound tasks, screened guest calls, and approval-gated outbound calls, backed by unified per-contact call + WhatsApp memory.
 
-The standalone edition grew out of the calling tools in the [Digital Brain project](https://brain.mohammed-km.in). It connects Twilio or Plivo to ElevenLabs Conversational AI or OpenAI Realtime, with separate call flows for the owner and guests.
+The standalone edition grew out of the telephony bridge in the [Digital Brain project](https://brain.mohammed-km.in). It connects Twilio or Plivo to ElevenLabs Conversational AI or OpenAI Realtime, with strict code-enforced lane isolation and automatic sensitive-field redaction. For direct browser WebRTC voice (no PSTN latency), see the companion [Live Voice Assistant](https://github.com/mohd-km/live-voice-assistant) ([talk.mohammed-km.in](https://talk.mohammed-km.in)).
 
-[Try the demo](https://voice.mohammed-km.in) · [Mohammed KM Projects](https://www.mohammed-km.in/projects)
+[Try the demo](https://call.mohammed-km.in) · [Mohammed KM Projects](https://www.mohammed-km.in/projects)
 
 ## Architecture
 
@@ -98,6 +98,7 @@ Prompt instructions alone are not a security boundary. The bridge enforces lane 
 - **Strict owner matching**: a call only enters the `owner` lane when `From` matches `OWNER_PHONE_NUMBERS`, `Direction` is `inbound`, and no forwarding headers (`ForwardedFrom`, `Diversion`, `RedirectingNumber`, `ParentCallSid`, `ALegUUID`) are present.
 - **Separate tool tables**: `guest` callers only see `public_faq`, `take_message`, and `request_callback`. Even if a model tries to call `add_task`, `set_reminder`, or `dispatch_job`, the bridge returns `forbidden`.
 - **Separate ElevenLabs agents**: when using ElevenLabs, the config loader refuses to start if `VOICE_AGENT_ID` and `VOICE_GUEST_AGENT_ID` are the same.
+- **Unified per-contact call + WhatsApp memory & spam guard**: `createCallerMemory()` merges chronological call summaries and 1:1 WhatsApp messages per normalized phone number while `sanitizeText()` strips OTPs, UPI IDs, and long digit strings before prompt injection, and `isSpamOrTrai140()` blocks Indian TRAI-140 telemarketers and custom spam lists before answer.
 - **Safe local contact matching**: an optional `CONTACTS_FILE` JSON directory resolves normalized E.164 numbers to sanitized caller metadata for post-call summaries and guest inbox records. If two different contacts share one number, the lookup returns `null` rather than guessing, and guest tools never return private contact fields to the caller.
 - **Turn-latency and barge-in telemetry**: the bridge marks the first spoken audio chunk per caller turn (`mark` on Twilio, `checkpoint` on Plivo) and logs `first_answer_played` and `audio_cleared` timings to `DATA_DIR/timings.jsonl` with `0600` permissions. Run `npm run timings` (or `npm run timings -- --hours 24`) to inspect median and p95 latency per lane.
 - **Atomic local storage**: tasks, reminders, async jobs, guest messages, and post-call summaries are written atomically to `DATA_DIR` with `0700`/`0600` permissions.
@@ -114,7 +115,7 @@ Make sure your reverse proxy passes the original `Host` and request path unchang
 
 ## Interactive prototype & visual flow
 
-Try the live browser prototype (zero setup, runs in your browser): [voice.mohammed-km.in](https://voice.mohammed-km.in)
+Try the live browser prototype (zero setup, runs in your browser): [call.mohammed-km.in](https://call.mohammed-km.in)
 
 ## Preview
 
@@ -138,7 +139,7 @@ In my own setup, this bridge is the phone front door to my [Digital Brain Archit
 
 [Digital Brain Architecture](https://brain.mohammed-km.in/) maps both workflows.
 
-In the connected system, one tap on the Live Voice waveform in [Input Engine](https://input.mohammed-km.in/) hands off to [AI Voice Desk](https://voice.mohammed-km.in/) with the current app context already loaded. A no-redial guard blocks repeat calls.
+In the connected system, [Call Agent](https://call.mohammed-km.in/) handles three-lane PSTN telephony with unified call + WhatsApp contact memory, while one tap on the Three-Bar Pulse button in [Input Engine](https://input.mohammed-km.in/) morphs in-place into the [Live Voice Assistant](https://talk.mohammed-km.in/) liquid-silver WebRTC orb with active app context preloaded.
 
 [Memory Hub](https://hub.mohammed-km.in/), [Research Desk](https://desk.mohammed-km.in/) and [Build Pipeline](https://builder.mohammed-km.in/) share a cross-app Hub and quick-task routing. One Idea Recommendation Engine suggests tasks, projects, research and builds.
 
@@ -159,7 +160,8 @@ From a software standpoint, each repository below is intentionally shipped as an
 | **Software Build Pipeline** | Staged Idea -> Spec -> Approve -> Build -> Verify cockpit for software projects | [builder.mohammed-km.in](https://builder.mohammed-km.in) | [mohd-km/build-pipeline](https://github.com/mohd-km/build-pipeline) |
 | **Personal Network and People Graph** | Human-first personal CRM for circles, warm intro paths, meeting prep, and opportunities | [people.mohammed-km.in](https://people.mohammed-km.in) | [mohd-km/people-network](https://github.com/mohd-km/people-network) |
 | **Telegram Agent Control Desk** | Mobile chat front door with allowlist auth, inline Approve/Decline buttons, and briefings | [telegram.mohammed-km.in](https://telegram.mohammed-km.in) | [mohd-km/telegram-agent](https://github.com/mohd-km/telegram-agent) |
-| **AI Voice Desk Bridge** **(this repo)** | Real-time phone front door with strict Owner vs. Guest lanes and mid-call tool calling | [voice.mohammed-km.in](https://voice.mohammed-km.in) | [mohd-km/voice-agent-bridge](https://github.com/mohd-km/voice-agent-bridge) |
+| **Call Agent (Voice Agent Bridge)** **(this repo)** | Three-lane PSTN phone assistant with owner, guest, and outbound lanes plus unified call + WhatsApp contact memory | [call.mohammed-km.in](https://call.mohammed-km.in) | [mohd-km/voice-agent-bridge](https://github.com/mohd-km/voice-agent-bridge) |
+| **Live Voice Assistant** | Direct browser-to-ElevenLabs WebRTC orb with standing token pool prefetch, hardware AEC barge-in, and warm workers | [talk.mohammed-km.in](https://talk.mohammed-km.in) | [mohd-km/live-voice-assistant](https://github.com/mohd-km/live-voice-assistant) |
 
 ## Optional local callback worker
 

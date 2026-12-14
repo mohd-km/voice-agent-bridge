@@ -18,9 +18,11 @@ export function createStore(root) {
           await file.close();
         }
         await rename(temporary, join(directory, `${id}.json`));
-        // Persist the directory entry so a successful receipt survives an OS crash.
-        const handle = await open(directory, 'r');
-        try { await handle.sync(); } finally { await handle.close(); }
+        // Persist the directory entry on POSIX hosts so a successful receipt survives an OS crash.
+        if (process.platform !== 'win32') {
+          const handle = await open(directory, 'r');
+          try { await handle.sync(); } finally { await handle.close(); }
+        }
         return id;
       } finally {
         await rm(temporary, { force: true });

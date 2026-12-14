@@ -78,3 +78,69 @@ export async function loadContactDirectory(filePath) {
   }
   return createContactDirectory(entries);
 }
+
+const SENSITIVE_RE = /\b(?:otp|cvv|pin|password|passphrase|aadhaar|pan|passport|upi|ifsc|account\s*no)\b[^.,;\n]*/gi;
+
+export function sanitizeText(value, maxLen = 220) {
+  if (typeof value !== 'string') return '';
+  return value
+    .replace(SENSITIVE_RE, '[redacted]')
+    .replace(/\b\d{6,}\b/g, '[digits]')
+    .replace(/[a-z0-9._-]+@(?:[a-z]*bank|upi|ybl|ibl|axl|okaxis|okhdfcbank|okicici|oksbi|yescred)\b/gi, '[upi]')
+    .replace(/[\r\n\t\x00-\x1f\x7f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLen);
+}
+
+export function isSpamOrTrai140(raw, blocklist = []) {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (!digits) return false;
+  if (/^(?:91|0)?140\d{7}$/.test(digits)) return 'trai_140';
+  const norm = normalizePhone(String(raw || ''));
+  if (norm && Array.isArray(blocklist) && blocklist.some((n) => normalizePhone(String(n || '')) === norm)) {
+    return 'spam_list';
+  }
+  return false;
+}
+
+/**
+ * Unified per-contact chronological timeline combining prior calls and 1:1 WhatsApp messages,
+ * with automatic sensitive-field redaction before prompt injection.
+ */
+export function createCallerMemory({ maxEventsPerContact = 12 } = {}) {
+  const timelines = new Map();
+
+  function record(rawPhone, { channel, direction = 'inbound', summary, at = new Date().toISOString() } = {}) {
+    const key = normalizePhone(rawPhone);
+    if (!key) throw new Error('Valid E.164 phone number required');
+    if (!['call', 'whatsapp'].includes(channel)) throw new Error('channel must be "call" or "whatsapp"');
+    const clean = sanitizeText(summary, 220);
+    if (!clean) return null;
+    const list = timelines.get(key) || [];
+    const entry = { channel, direction, summary: clean, at: new Date(at).toISOString() };
+    list.push(entry);
+    list.sort((a, b) => a.at.localeCompare(b.at));
+    if (list.length > maxEventsPerContact) list.splice(0, list.length - maxEventsPerContact);
+    timelines.set(key, list);
+    return entry;
+  }
+
+  function getTimeline(rawPhone, limit = 6) {
+    const key = normalizePhone(rawPhone);
+    if (!key) return [];
+    return (timelines.get(key) || []).slice(-limit);
+  }
+
+  function formatContextPacket(rawPhone, contact = null, limit = 6) {
+    const events = getTimeline(rawPhone, limit);
+    const header = contact?.name
+      ? `Caller: ${contact.name}${contact.company ? ` (${contact.company})` : ''}`
+      : 'Caller: unknown';
+    if (!events.length) return header;
+    const lines = events.map((e) => `- [${e.at.slice(0, 16)} ${e.channel}/${e.direction}] ${e.summary}`);
+    return `${header}\nRecent timeline:\n${lines.join('\n')}`;
+  }
+
+  return Object.freeze({ record, getTimeline, formatContextPacket });
+}

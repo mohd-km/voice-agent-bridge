@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { createContactDirectory, loadContactDirectory, normalizePhone, sanitizeField } from '../src/contacts.js';
+import { createCallerMemory, createContactDirectory, isSpamOrTrai140, loadContactDirectory, normalizePhone, sanitizeField, sanitizeText } from '../src/contacts.js';
 
 test('normalizePhone and sanitizeField clean valid inputs and reject bad numbers', () => {
   assert.equal(normalizePhone('+1 (555) 010-0200'), '+15550100200');
@@ -49,4 +49,37 @@ test('loadContactDirectory reads JSON files and rejects malformed entries', asyn
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+
+test('sanitizeText redacts OTPs, UPI IDs, and long digit strings', () => {
+  assert.equal(sanitizeText('My OTP 482910 for user@okhdfcbank'), 'My [redacted]');
+  assert.equal(sanitizeText('Pay to alex@okaxis ref 987654321'), 'Pay to [upi] ref [digits]');
+});
+
+test('isSpamOrTrai140 detects TRAI-140 telemarketers and custom blocklist entries', () => {
+  assert.equal(isSpamOrTrai140('+911408881234'), 'trai_140');
+  assert.equal(isSpamOrTrai140('1401234567'), 'trai_140');
+  assert.equal(isSpamOrTrai140('+15550100999', ['+1 (555) 010-0999']), 'spam_list');
+  assert.equal(isSpamOrTrai140('+15550100200', ['+15550100999']), false);
+});
+
+test('createCallerMemory merges call and WhatsApp history chronologically with redaction', () => {
+  const mem = createCallerMemory();
+  mem.record('+15550100200', {
+    channel: 'call',
+    direction: 'inbound',
+    summary: 'Asked about project timeline',
+    at: '2026-12-12T10:00:00Z',
+  });
+  mem.record('+15550100200', {
+    channel: 'whatsapp',
+    direction: 'inbound',
+    summary: 'Confirmed Friday 3pm, OTP 123456',
+    at: '2026-12-12T11:30:00Z',
+  });
+  const packet = mem.formatContextPacket('+15550100200', { name: 'Alex Rivera', company: 'Northwind Studio' });
+  assert.match(packet, /Caller: Alex Rivera \(Northwind Studio\)/);
+  assert.match(packet, /\[2026-12-12T10:00 call\/inbound\] Asked about project timeline/);
+  assert.match(packet, /\[2026-12-12T11:30 whatsapp\/inbound\] Confirmed Friday 3pm, \[redacted\]/);
 });
