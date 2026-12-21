@@ -3,6 +3,7 @@ import { createServer as createHttpServer } from 'node:http';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { once } from 'node:events';
 import test from 'node:test';
 import { readConfig } from '../src/config.js';
 import { createBridgeServer } from '../src/server.js';
@@ -15,6 +16,7 @@ const AUDIO = Buffer.from('test-mulaw-audio').toString('base64');
 test('bridge server handles /health, rejects bad signatures, and bridges Twilio + ElevenLabs', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'oss-voice-bridge-e2e-'));
   const summaries = [];
+  const summaryReady = Promise.withResolvers();
 
   const mockVoice = createHttpServer((_req, res) => res.writeHead(404).end());
   mockVoice.on('upgrade', (req, socket, head) => {
@@ -55,7 +57,10 @@ test('bridge server handles /health, rejects bad signatures, and bridges Twilio 
   });
   config.voiceUrl = `ws://127.0.0.1:${voicePort}`;
 
-  const bridge = createBridgeServer(config, { onSummary: info => summaries.push(info) });
+  const bridge = createBridgeServer(config, { onSummary: info => {
+    summaries.push(info);
+    summaryReady.resolve();
+  } });
   await new Promise(resolve => bridge.listen(0, '127.0.0.1', resolve));
   const port = bridge.address().port;
 
@@ -103,9 +108,13 @@ test('bridge server handles /health, rejects bad signatures, and bridges Twilio 
     await gotClear;
     assert.deepEqual(events, ['media', 'clear']);
 
+    const closed = once(client, 'close');
     client.send({ event: 'stop' });
-    await new Promise(resolve => client.once('close', resolve));
-    await new Promise(resolve => setTimeout(resolve, 50));
+    await closed;
+    await Promise.race([summaryReady.promise, new Promise((_, reject) => {
+      const timeout = setTimeout(() => reject(new Error('Call summary was not written')), 5000);
+      timeout.unref();
+    })]);
 
     assert.equal(summaries.length, 1);
     const summary = JSON.parse(await readFile(join(dir, 'owner-summaries', `${summaries[0].summaryId}.json`), 'utf8'));
@@ -125,6 +134,7 @@ test('bridge server records Plivo turn-latency checkpoints, clear acks, and gues
     { name: 'Alex Rivera', phone: '+15550100200', company: 'Northwind Studio', role: 'Producer' },
   ]));
   const summaries = [];
+  const summaryReady = Promise.withResolvers();
 
   const mockVoice = createHttpServer((_req, res) => res.writeHead(404).end());
   mockVoice.on('upgrade', (req, socket, head) => {
@@ -172,7 +182,10 @@ test('bridge server records Plivo turn-latency checkpoints, clear acks, and gues
   });
   config.voiceUrl = `ws://127.0.0.1:${voicePort}`;
 
-  const bridge = createBridgeServer(config, { onSummary: info => summaries.push(info) });
+  const bridge = createBridgeServer(config, { onSummary: info => {
+    summaries.push(info);
+    summaryReady.resolve();
+  } });
   await new Promise(resolve => bridge.listen(0, '127.0.0.1', resolve));
   const port = bridge.address().port;
 
@@ -216,9 +229,13 @@ test('bridge server records Plivo turn-latency checkpoints, clear acks, and gues
       start: { streamId: 'ST-100', callId: 'PL-100', mediaFormat: { encoding: 'audio/x-mulaw', sampleRate: 8000 } },
     });
     await sawClear;
+    const closed = once(client, 'close');
     client.send({ event: 'stop' });
-    await new Promise(resolve => client.once('close', resolve));
-    await new Promise(resolve => setTimeout(resolve, 60));
+    await closed;
+    await Promise.race([summaryReady.promise, new Promise((_, reject) => {
+      const timeout = setTimeout(() => reject(new Error('Call summary was not written')), 5000);
+      timeout.unref();
+    })]);
 
     assert.equal(summaries.length, 1);
     const summary = JSON.parse(await readFile(join(dir, 'guest-summaries', `${summaries[0].summaryId}.json`), 'utf8'));

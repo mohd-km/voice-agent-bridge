@@ -44,7 +44,10 @@ export async function readConfig(env = process.env) {
     : createContactDirectory();
 
   const laneRouting = parseLaneRouting(env.LANE_ROUTING);
+  const personaProfile = env.VOICE_PERSONAS_FILE ? JSON.parse(await readFile(env.VOICE_PERSONAS_FILE, 'utf8')) : {};
   const personas = createPersonaRegistry({
+    personaOverrides: personaProfile.overrides,
+    customPersonas: personaProfile.custom,
     laneDefaults: {
       owner: env.OWNER_PERSONA?.trim() || undefined,
       guest: env.GUEST_PERSONA?.trim() || undefined,

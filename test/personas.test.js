@@ -87,3 +87,14 @@ test('readConfig wires OWNER_PERSONA, GUEST_PERSONA, OUTBOUND_PERSONA, and CUSTO
   assert.equal(owner.voiceId, 'my-optional-voice-1');
   assert.equal(owner.isCustomVoice, true);
 });
+
+test('supports user-defined persona IDs without changing voice or lane defaults', () => {
+  const registry = createPersonaRegistry({
+    customPersonas: { scheduler: { base: 'calm-receptionist', label: 'Scheduler', promptStyle: 'Ask for availability.' } },
+    laneDefaults: { guest: 'scheduler' },
+  });
+  const result = registry.resolve({ lane: 'guest' });
+  assert.equal(result.label, 'Scheduler');
+  assert.equal(result.promptStyle, 'Ask for availability.');
+  assert.equal(registry.resolve({ lane: 'owner' }).id, 'executive-assistant');
+});

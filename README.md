@@ -235,3 +235,5 @@ of that root loses its later claims and voids the no-redial guarantee.
 
 `npm test` exercises the worker through injected adapters and local child
 processes that write synthetic receipts.
+
+Set `VOICE_PERSONAS_FILE` to an optional JSON file with `overrides` for stock personas, or a `custom` map for named roles. For example, `{"custom":{"scheduler":{"base":"calm-receptionist","label":"Scheduler","promptStyle":"Collect the caller’s preferred contact times."}}}`. Assign the custom role with `GUEST_PERSONA=scheduler`. Lane permissions continue to govern access to tools and private data.
