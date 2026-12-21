@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, open, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
+import { buildDualOutput, buildTurnDualOutput } from './dual-output.js';
 
 export function createStore(root) {
   return {
@@ -61,8 +62,15 @@ const failure = (code, message) => ({ ok: false, code, message });
 export function createCall(call, store, faq, onError) {
   const startedAt = new Date().toISOString();
   const transcript = [];
+  const turnOutputs = [];
   const invocations = new Map();
   const actions = [];
+  let sessionMeta = {
+    providerUsed: null,
+    usedFallback: false,
+    fallbackReason: null,
+    persona: null,
+  };
   let ended;
 
   async function run(name, args) {
@@ -130,26 +138,83 @@ export function createCall(call, store, faq, onError) {
         onError('tool storage failed');
         return failure('storage', 'The request could not be saved.');
       }).then(result => {
-        actions.push({ tool: name, outcome: result.status ?? result.code ?? 'answered', ...(result.id && { id: result.id }) });
+        const detail = typeof args?.text === 'string' ? args.text.trim()
+          : typeof args?.request === 'string' ? args.request.trim()
+          : typeof args?.message === 'string' ? args.message.trim()
+          : typeof args?.reason === 'string' ? args.reason.trim()
+          : undefined;
+        actions.push({
+          tool: name,
+          outcome: result.status ?? result.code ?? 'answered',
+          ...(detail && { detail }),
+          ...(result.id && { id: result.id }),
+        });
         return result;
       });
       invocations.set(id, pending);
       return pending;
     },
+    setMeta(meta = {}) {
+      sessionMeta = {
+        ...sessionMeta,
+        ...(meta.providerUsed !== undefined && { providerUsed: meta.providerUsed }),
+        ...(meta.usedFallback !== undefined && { usedFallback: Boolean(meta.usedFallback) }),
+        ...(meta.fallbackReason !== undefined && { fallbackReason: meta.fallbackReason }),
+        ...(meta.persona !== undefined && { persona: meta.persona }),
+      };
+    },
     note(role, text) {
       if (ended || transcript.length >= 100 || !['caller', 'assistant'].includes(role)
         || typeof text !== 'string' || !text.trim()) return;
-      transcript.push({ role, text: text.trim().slice(0, 1000) });
+      const cleaned = text.trim().slice(0, 1000);
+      transcript.push({ role, text: cleaned });
+      if (role === 'assistant') {
+        const lastCaller = [...transcript].reverse().find(turn => turn.role === 'caller')?.text || '';
+        turnOutputs.push(buildTurnDualOutput({
+          callId: call.id,
+          lane: call.lane,
+          turnIndex: turnOutputs.length + 1,
+          callerText: lastCaller,
+          assistantText: cleaned,
+          providerUsed: sessionMeta.providerUsed || 'elevenlabs',
+          usedFallback: sessionMeta.usedFallback,
+          persona: sessionMeta.persona,
+          action: actions.length > 0 ? actions[actions.length - 1] : null,
+        }));
+      }
     },
     finish(reason, timings = null) {
       ended ??= (async () => {
         await Promise.all(invocations.values());
+        const endedAt = new Date().toISOString();
         const excerpt = transcript.find(turn => turn.role === 'caller')?.text.slice(0, 200);
+        const dualOutput = buildDualOutput({
+          callId: call.id,
+          lane: call.lane,
+          providerUsed: sessionMeta.providerUsed || 'elevenlabs',
+          usedFallback: sessionMeta.usedFallback,
+          fallbackReason: sessionMeta.fallbackReason,
+          persona: sessionMeta.persona,
+          contact: call.contact || null,
+          startedAt,
+          endedAt,
+          reason,
+          actions,
+          transcript,
+          timings,
+        });
         const summary = {
           callId: call.id, lane: call.lane,
           ...(call.contact && { contact: call.contact }),
-          startedAt, endedAt: new Date().toISOString(), reason,
+          providerUsed: dualOutput.writtenLog.json.providerUsed,
+          usedFallback: dualOutput.writtenLog.json.usedFallback,
+          ...(dualOutput.writtenLog.json.fallbackReason && { fallbackReason: dualOutput.writtenLog.json.fallbackReason }),
+          ...(dualOutput.writtenLog.json.persona && { persona: dualOutput.writtenLog.json.persona }),
+          startedAt, endedAt, reason,
           summary: excerpt ? `First caller turn: ${excerpt}` : 'No caller transcript was received.',
+          spokenBrief: dualOutput.spokenBrief,
+          writtenLog: dualOutput.writtenLog,
+          ...(turnOutputs.length > 0 && { turnOutputs }),
           actions, transcript,
           ...(timings && { timings }),
         };

@@ -50,7 +50,14 @@ export function createBridgeServer(config, { store = createStore(config.dataDir)
   const server = createHttpServer(async (req, res) => {
     const url = new URL(req.url || '/', config.origin);
     if (req.method === 'GET' && url.pathname === '/health') {
-      writeJson(res, 200, { ok: true, carrier: config.carrier, voice: config.voice, activeCalls: calls.size });
+      writeJson(res, 200, {
+        ok: true,
+        carrier: config.carrier,
+        voice: config.voice,
+        laneRouting: config.laneRouting,
+        personas: config.personas ? config.personas.list().map(item => item.id) : [],
+        activeCalls: calls.size,
+      });
       return;
     }
 

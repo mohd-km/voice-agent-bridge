@@ -242,3 +242,106 @@ test('bridge server records Plivo turn-latency checkpoints, clear acks, and gues
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('bridge server fails over owner lane from Gemini Live to ElevenLabs and persists dual-output summary', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'oss-voice-bridge-failover-'));
+  const summaries = [];
+
+  const mockFallback = createHttpServer((_req, res) => res.writeHead(404).end());
+  mockFallback.on('upgrade', (req, socket, head) => {
+    if (!canUpgrade(req)) return socket.destroy();
+    const peer = upgrade(req, socket, head);
+    peer.on('message', msg => {
+      if (msg.type === 'conversation_initiation_client_data') {
+        peer.send({ type: 'user_transcript', user_transcription_event: { user_transcript: 'Add a task to send the invoice.' } });
+        peer.send({
+          type: 'client_tool_call',
+          client_tool_call: {
+            tool_call_id: 'el-fo-1',
+            tool_name: 'add_task',
+            parameters: { text: 'Send the invoice' },
+          },
+        });
+      } else if (msg.type === 'client_tool_result') {
+        peer.send({ type: 'audio', audio_event: { audio_base_64: AUDIO } });
+        peer.send({ type: 'agent_response', agent_response_event: { agent_response: 'Saved your task to send the invoice.' } });
+      }
+    });
+  });
+
+  await new Promise(resolve => mockFallback.listen(0, '127.0.0.1', resolve));
+  const fallbackPort = mockFallback.address().port;
+
+  // Bind and immediately close a server to get an unreachable port for primary gemini-live.
+  const deadPrimary = createHttpServer();
+  await new Promise(resolve => deadPrimary.listen(0, '127.0.0.1', resolve));
+  const deadPort = deadPrimary.address().port;
+  await new Promise(resolve => deadPrimary.close(resolve));
+
+  const config = await readConfig({
+    HOST: '127.0.0.1',
+    PORT: '8080',
+    PUBLIC_BASE_URL: 'https://bridge.example.com',
+    TELEPHONY_PROVIDER: 'twilio',
+    TELEPHONY_AUTH_TOKEN: 'failover-secret',
+    OWNER_PHONE_NUMBERS: '+15550100100',
+    VOICE_PROVIDER: 'auto',
+    GEMINI_API_KEY: 'gem-key',
+    VOICE_API_KEY: 'el-key',
+    VOICE_AGENT_ID: 'agent-owner',
+    VOICE_GUEST_AGENT_ID: 'agent-guest',
+    DATA_DIR: dir,
+  });
+  config.voiceUrls = {
+    'gemini-live': `ws://127.0.0.1:${deadPort}`,
+    elevenlabs: `ws://127.0.0.1:${fallbackPort}`,
+  };
+
+  const bridge = createBridgeServer(config, { onSummary: info => summaries.push(info), log: () => {} });
+  await new Promise(resolve => bridge.listen(0, '127.0.0.1', resolve));
+  const port = bridge.address().port;
+
+  try {
+    const fields = { CallSid: 'CA-FO-1', From: '+15550100100', Direction: 'inbound' };
+    const sig = signature('twilio', 'failover-secret', 'https://bridge.example.com/webhook', fields);
+    const webhook = await fetch(`http://127.0.0.1:${port}/webhook`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-twilio-signature': sig },
+      body: new URLSearchParams(fields).toString(),
+    });
+    assert.equal(webhook.status, 200);
+
+    const streamSig = signature('twilio', 'failover-secret', 'https://bridge.example.com/stream/CA-FO-1', {});
+    const client = await connect(`ws://127.0.0.1:${port}/stream/CA-FO-1`, {
+      headers: { 'x-twilio-signature': streamSig },
+    });
+
+    const gotMedia = new Promise(resolve => {
+      client.on('message', msg => {
+        if (msg.event === 'media') resolve();
+      });
+    });
+
+    client.send({
+      event: 'start',
+      start: { streamSid: 'MZ-FO-1', callSid: 'CA-FO-1', mediaFormat: { encoding: 'audio/x-mulaw', sampleRate: 8000, channels: 1 } },
+    });
+    await gotMedia;
+    client.send({ event: 'stop' });
+    await new Promise(resolve => client.once('close', resolve));
+    await new Promise(resolve => setTimeout(resolve, 60));
+
+    assert.equal(summaries.length, 1);
+    const summary = JSON.parse(await readFile(join(dir, 'owner-summaries', `${summaries[0].summaryId}.json`), 'utf8'));
+    assert.equal(summary.providerUsed, 'elevenlabs');
+    assert.equal(summary.usedFallback, true);
+    assert.ok(summary.fallbackReason);
+    assert.equal(summary.persona.id, 'executive-assistant');
+    assert.match(summary.spokenBrief, /Send the invoice/);
+    assert.match(summary.writtenLog.markdown, /fallback from primary/);
+  } finally {
+    await new Promise(resolve => bridge.close(resolve));
+    await new Promise(resolve => mockFallback.close(resolve));
+    await rm(dir, { recursive: true, force: true });
+  }
+});

@@ -1,5 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { createContactDirectory, loadContactDirectory } from './contacts.js';
+import { createPersonaRegistry } from './personas.js';
+import { parseLaneRouting } from './routing.js';
 import { isPhone } from './telephony.js';
 
 const defaultFaq = {
@@ -15,7 +17,9 @@ export async function readConfig(env = process.env) {
   const carrier = required('TELEPHONY_PROVIDER');
   const voice = required('VOICE_PROVIDER');
   if (!['twilio', 'plivo'].includes(carrier)) throw new Error('Use twilio or plivo for TELEPHONY_PROVIDER');
-  if (!['elevenlabs', 'realtime'].includes(voice)) throw new Error('Use elevenlabs or realtime for VOICE_PROVIDER');
+  if (!['elevenlabs', 'realtime', 'gemini-live', 'auto'].includes(voice)) {
+    throw new Error('Use elevenlabs, gemini-live, realtime, or auto for VOICE_PROVIDER');
+  }
   const origin = required('PUBLIC_BASE_URL').replace(/\/$/, '');
   const parsed = URL.parse(origin);
   if (!parsed || parsed.protocol !== 'https:' || origin !== parsed.origin || parsed.port) {
@@ -39,15 +43,45 @@ export async function readConfig(env = process.env) {
     ? await loadContactDirectory(env.CONTACTS_FILE)
     : createContactDirectory();
 
+  const laneRouting = parseLaneRouting(env.LANE_ROUTING);
+  const personas = createPersonaRegistry({
+    laneDefaults: {
+      owner: env.OWNER_PERSONA?.trim() || undefined,
+      guest: env.GUEST_PERSONA?.trim() || undefined,
+      external: env.EXTERNAL_PERSONA?.trim() || env.GUEST_PERSONA?.trim() || undefined,
+      outbound: env.OUTBOUND_PERSONA?.trim() || undefined,
+    },
+    customVoiceId: env.CUSTOM_VOICE_ID?.trim() || null,
+  });
+
   const config = {
     host: env.HOST || '127.0.0.1', port, carrier, origin, owners, faq, contacts, voice,
     secret: required('TELEPHONY_AUTH_TOKEN'), dataDir: env.DATA_DIR || './data',
+    laneRouting, personas,
+    geminiKey: env.GEMINI_API_KEY?.trim() || '',
+    geminiModel: env.GEMINI_LIVE_MODEL?.trim() || 'gemini-2.0-flash-live-001',
   };
   if (voice === 'elevenlabs') {
     config.voiceKey = required('VOICE_API_KEY');
     config.ownerAgent = required('VOICE_AGENT_ID');
     config.guestAgent = required('VOICE_GUEST_AGENT_ID');
     if (config.ownerAgent === config.guestAgent) throw new Error('Use separate ElevenLabs agents for the two lanes');
+  } else if (voice === 'gemini-live') {
+    config.geminiKey = required('GEMINI_API_KEY');
+    config.voiceKey = env.VOICE_API_KEY?.trim() || '';
+    config.ownerAgent = env.VOICE_AGENT_ID?.trim() || '';
+    config.guestAgent = env.VOICE_GUEST_AGENT_ID?.trim() || '';
+  } else if (voice === 'auto') {
+    config.geminiKey = env.GEMINI_API_KEY?.trim() || '';
+    config.voiceKey = env.VOICE_API_KEY?.trim() || '';
+    config.ownerAgent = env.VOICE_AGENT_ID?.trim() || '';
+    config.guestAgent = env.VOICE_GUEST_AGENT_ID?.trim() || '';
+    if (!config.geminiKey && !config.voiceKey) {
+      throw new Error('Set GEMINI_API_KEY or VOICE_API_KEY when VOICE_PROVIDER=auto');
+    }
+    if (config.ownerAgent && config.guestAgent && config.ownerAgent === config.guestAgent) {
+      throw new Error('Use separate ElevenLabs agents for the two lanes');
+    }
   } else {
     if (required('LLM_PROVIDER') !== 'openai') throw new Error('The realtime adapter requires LLM_PROVIDER=openai');
     config.voiceKey = env.VOICE_API_KEY?.trim() || required('LLM_API_KEY');
