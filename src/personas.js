@@ -52,6 +52,7 @@ export const DEFAULT_LANE_PERSONAS = Object.freeze({
 export function createPersonaRegistry({
   laneDefaults = {},
   personaOverrides = {},
+  customPersonas = {},
   customVoiceId = null,
 } = {}) {
   const personas = new Map();
@@ -69,6 +70,18 @@ export function createPersonaRegistry({
         ? override.promptStyle.trim()
         : base.promptStyle,
       voices: mergedVoices,
+    }));
+  }
+
+  for (const [id, row] of Object.entries(customPersonas)) {
+    const base = personas.get(row?.base);
+    if (!/^[a-z][a-z0-9-]{0,62}$/.test(id) || personas.has(id) || !base) {
+      throw new Error(`Invalid custom persona "${id}"`);
+    }
+    personas.set(id, Object.freeze({
+      ...base, id, label: row.label?.trim() || id, defaultLanes: Object.freeze([]),
+      tone: row.tone?.trim() || base.tone, promptStyle: row.promptStyle?.trim() || base.promptStyle,
+      voices: Object.freeze({ ...base.voices, ...row.voices }),
     }));
   }
 
