@@ -1,10 +1,46 @@
 # Call Agent (Voice Agent Bridge)
 
-A three-lane telephony assistant handling owner inbound tasks, screened guest calls, and approval-gated outbound calls, backed by unified per-contact call + WhatsApp memory.
+A three-lane telephony assistant handling owner inbound tasks, screened external/guest calls, and approval-gated outbound calls — with configurable per-lane provider routing (Gemini Live and ElevenLabs failover), a 3-persona stock voice registry (no voice clone required), dual-output spoken briefs plus structured JSON/Markdown logs, and unified per-contact call + WhatsApp memory.
 
-The standalone edition grew out of the telephony bridge in the [Digital Brain project](https://brain.mohammed-km.in). It connects Twilio or Plivo to ElevenLabs Conversational AI or OpenAI Realtime, with strict code-enforced lane isolation and automatic sensitive-field redaction. For direct browser WebRTC voice (no PSTN latency), see the companion [Live Voice Assistant](https://github.com/mohd-km/live-voice-assistant) ([talk.mohammed-km.in](https://talk.mohammed-km.in)).
+The standalone edition grew out of the telephony bridge in the [Digital Brain project](https://brain.mohammed-km.in). It connects Twilio or Plivo to Gemini Live, ElevenLabs Conversational AI, or OpenAI Realtime with strict code-enforced lane isolation and automatic sensitive-field redaction. For direct browser WebRTC voice (no PSTN latency), see the companion [Live Voice Assistant](https://github.com/mohd-km/live-voice-assistant) ([talk.mohammed-km.in](https://talk.mohammed-km.in)).
 
 [Try the demo](https://call.mohammed-km.in) · [Mohammed KM Projects](https://www.mohammed-km.in/projects)
+
+## Per-Lane Provider Routing & Failover
+
+Set `VOICE_PROVIDER=auto` (or override `LANE_ROUTING`) to route each call lane to its best primary provider with automatic failover and structured route telemetry (`src/routing.js`):
+
+| Lane | Primary Provider | Fallback Provider | Default Stock Persona |
+|---|---|---|---|
+| `owner` | Gemini Live (`gemini-live`) | ElevenLabs (`elevenlabs`) | `executive-assistant` |
+| `guest` / `external` | ElevenLabs (`elevenlabs`) | Gemini Live (`gemini-live`) | `calm-receptionist` |
+| `outbound` | ElevenLabs (`elevenlabs`) | Gemini Live (`gemini-live`) | `direct-coordinator` |
+
+Configure custom routes with `LANE_ROUTING` using either compact syntax or JSON:
+
+```bash
+VOICE_PROVIDER=auto
+LANE_ROUTING=owner=gemini-live>elevenlabs,guest=elevenlabs>gemini-live,external=elevenlabs>gemini-live,outbound=elevenlabs>gemini-live
+```
+
+If the primary provider fails to connect or errors during session setup, `connectWithFailover()` automatically fails over to the lane's fallback provider and records `providerUsed`, `usedFallback`, `fallbackReason`, and attempt latency in telemetry and the call log.
+
+## 3-Persona Stock Registry (No Voice Clone Required)
+
+The bridge ships with 3 stock personas in `src/personas.js` that work immediately with standard provider voices — no voice cloning required:
+
+1. **`executive-assistant`** (default for `owner`): concise, calm, result-first tone (`Aoede` on Gemini Live, stock Rachel on ElevenLabs, `alloy` on Realtime).
+2. **`calm-receptionist`** (default for `guest` / `external`): warm, measured, polite, boundary-clear tone (`Kore` on Gemini Live, stock Sarah on ElevenLabs, `shimmer` on Realtime).
+3. **`direct-coordinator`** (default for `outbound`): focused, crisp, goal-driven tone (`Charon` on Gemini Live, stock Adam on ElevenLabs, `echo` on Realtime).
+
+Override lane defaults with `OWNER_PERSONA`, `GUEST_PERSONA`, or `OUTBOUND_PERSONA`, or supply an optional `CUSTOM_VOICE_ID` if you prefer your own voice ID.
+
+## Dual-Output: Spoken Brief + Structured Written Log
+
+Every call and assistant turn produces two synchronized outputs (`src/dual-output.js`):
+
+- **Spoken brief**: a concise, speech-ready plain-English summary (free of Markdown symbols) suitable for instant voice readback or push notification.
+- **Structured written log**: both a machine-readable JSON record and a formatted Markdown log containing `callId`, `lane`, `providerUsed`, `usedFallback`, `fallbackReason`, `persona`, `decisions`, `actionItems`, `transcript`, and timestamps, persisted atomically to `DATA_DIR/<lane>-summaries/`.
 
 ## Architecture
 
@@ -74,7 +110,9 @@ cp .env.example .env
 2. Set `PUBLIC_BASE_URL` to your public HTTPS origin (for example `https://bridge.example.com`). Signature validation uses this exact origin.
 3. Set `OWNER_PHONE_NUMBERS` to a comma-separated list of your E.164 phone numbers (for example `+15550100100`).
 4. Pick your voice backend:
-   - **ElevenLabs**: set `VOICE_PROVIDER=elevenlabs`, `VOICE_API_KEY`, `VOICE_AGENT_ID` (owner agent), and `VOICE_GUEST_AGENT_ID` (separate guest agent).
+   - **Auto per-lane routing (recommended)**: set `VOICE_PROVIDER=auto`, `LANE_ROUTING`, `GEMINI_API_KEY`, `VOICE_API_KEY`, `VOICE_AGENT_ID`, and `VOICE_GUEST_AGENT_ID`.
+   - **Gemini Live only**: set `VOICE_PROVIDER=gemini-live` and `GEMINI_API_KEY`.
+   - **ElevenLabs only**: set `VOICE_PROVIDER=elevenlabs`, `VOICE_API_KEY`, `VOICE_AGENT_ID` (owner agent), and `VOICE_GUEST_AGENT_ID` (separate guest agent).
    - **Realtime**: set `VOICE_PROVIDER=realtime`, `LLM_PROVIDER=openai`, `LLM_API_KEY` (or `VOICE_API_KEY`), `REALTIME_MODEL`, and `REALTIME_VOICE`.
 5. Point your Twilio or Plivo phone number webhook (`POST`) to `https://your-domain/webhook`.
 
@@ -130,6 +168,14 @@ flowchart LR
   D --> F[Post-Call Summary]
   E --> F
 ```
+
+## Interconnections
+
+`voice-agent-bridge` works standalone out of the box, and connects cleanly with three sibling Digital Brain apps when you want a full voice + CRM + task workflow:
+
+- **[Live Voice Assistant (`live-voice-assistant`)](https://github.com/mohd-km/live-voice-assistant)** ([talk.mohammed-km.in](https://talk.mohammed-km.in)) — Browser WebRTC voice companion for zero-PSTN-latency conversations. Connect them by pointing both apps at the same `DATA_DIR` or shared Digital Brain folder so tasks and spoken briefs stay aligned between phone calls and browser voice sessions.
+- **[Personal Network & People Graph (`people-network`)](https://github.com/mohd-km/people-network)** ([people.mohammed-km.in](https://people.mohammed-km.in)) — Supplies the trusted contact directory (`CONTACTS_FILE`) and relationship context. Export your contacts JSON from `people-network` to `CONTACTS_FILE` so incoming callers resolve cleanly to name, company, and role, and feed post-call structured logs back into contact timelines.
+- **[Personal Agent Memory Hub (`memory-hub`)](https://github.com/mohd-km/memory-hub)** ([hub.mohammed-km.in](https://hub.mohammed-km.in)) — Central inbox for tasks, approvals, and async job tracking. Point `LOCAL_HUB_DIR` at your Memory Hub workspace (or read `DATA_DIR/{tasks,reminders,queue,guest-inbox,*-summaries}`) so owner tasks, guest messages, dual-output call logs, and approval-gated outbound callbacks flow directly into your daily hub.
 
 ## How it connects to the Digital Brain
 
