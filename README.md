@@ -34,6 +34,14 @@ LANE_ROUTING=owner=gemini-live>elevenlabs,guest=elevenlabs>gemini-live,external=
 
 If the primary provider fails to connect or errors during session setup, `connectWithFailover()` automatically fails over to the lane's fallback provider and records `providerUsed`, `usedFallback`, `fallbackReason`, and attempt latency in telemetry and the call log.
 
+## Outbound Call Guard, Provider Waterfall & Unified I/O Adapter
+
+Three standalone, zero-dependency modules reinforce outbound safety, provider resilience, and channel normalization:
+
+- **Outbound call guard (`src/outbound-guard.js`)**: `createOutboundGuard()` and `createOutboundGuardFromEnv()` validate E.164 targets, enforce fail-closed global holds, check blocklists (taking precedence over allowlists) and TRAI-140 spam prefixes, block calls during configured quiet hours (`OUTBOUND_QUIET_HOURS`, e.g. `22:00-08:00@UTC`), apply sliding-window rate limits and per-number cooldowns, and gate live dialing on explicit approval or non-mutating `dryRun` checks.
+- **Provider waterfall (`src/provider-waterfall.js`)**: `createProviderWaterfall()` and `runStartupWaterfall()` provide deterministic, lane-aware startup failover across configured voice providers (`gemini-live`, `elevenlabs`, `realtime`), tracking consecutive failures and cooldown windows (`cooldownMs`, `failureThreshold`) and probing the earliest-expiring provider when all routes are cooling.
+- **Unified I/O adapter (`src/io-adapter.js`)**: `createVoiceIoAdapter()` implements the standalone `voice-phone` channel contract (`DEFAULT_VOICE_CHANNEL`) with `normalizeInbound()` (isolating verified owner calls from forwarded or external guest calls), `formatOutbound()` (speech-ready text normalization, link stripping, rounding, and chunking), `clearApproval()`, and `checkHealth()`.
+
 ## 3-Persona Stock Registry (No Voice Clone Required)
 
 The bridge ships with 3 stock personas in `src/personas.js` that work immediately with standard provider voices — no voice cloning required:
