@@ -6,6 +6,15 @@ The standalone edition grew out of the telephony bridge in the [Digital Brain pr
 
 [Try the demo](https://call.mohammed-km.in) · [Mohammed KM Projects](https://www.mohammed-km.in/projects)
 
+## Quickstart
+
+Node 22+ is required. Run the local demo immediately with no API keys or phone number:
+
+```bash
+git clone https://github.com/mohd-km/voice-agent-bridge.git && cd voice-agent-bridge
+npm run demo -- --once
+```
+
 ## Per-Lane Provider Routing & Failover
 
 Set `VOICE_PROVIDER=auto` (or override `LANE_ROUTING`) to route each call lane to its best primary provider with automatic failover and structured route telemetry (`src/routing.js`):
@@ -33,7 +42,25 @@ The bridge ships with 3 stock personas in `src/personas.js` that work immediatel
 2. **`calm-receptionist`** (default for `guest` / `external`): warm, measured, polite, boundary-clear tone (`Kore` on Gemini Live, stock Sarah on ElevenLabs, `shimmer` on Realtime).
 3. **`direct-coordinator`** (default for `outbound`): focused, crisp, goal-driven tone (`Charon` on Gemini Live, stock Adam on ElevenLabs, `echo` on Realtime).
 
-Override lane defaults with `OWNER_PERSONA`, `GUEST_PERSONA`, or `OUTBOUND_PERSONA`, or supply an optional `CUSTOM_VOICE_ID` if you prefer your own voice ID.
+Override lane defaults with `OWNER_PERSONA`, `GUEST_PERSONA`, `EXTERNAL_PERSONA`, or `OUTBOUND_PERSONA`, or supply an optional `CUSTOM_VOICE_ID` if you prefer your own voice ID.
+
+### Custom personas (`VOICE_PERSONAS_FILE`)
+
+Set `VOICE_PERSONAS_FILE` to an optional JSON file with `overrides` for stock personas or a `custom` map for named roles:
+
+```json
+{
+  "custom": {
+    "scheduler": {
+      "base": "calm-receptionist",
+      "label": "Scheduler",
+      "promptStyle": "Collect the caller's preferred contact times."
+    }
+  }
+}
+```
+
+Assign the custom role with `GUEST_PERSONA=scheduler` or `EXTERNAL_PERSONA=scheduler`. Lane permissions continue to govern access to tools and private data.
 
 ## Dual-Output: Spoken Brief + Structured Written Log
 
@@ -233,7 +260,4 @@ dispatches and restarts all consult that claim. Keep the request, claim
 and outcome directories under the same root. Restoring an older snapshot
 of that root loses its later claims and voids the no-redial guarantee.
 
-`npm test` exercises the worker through injected adapters and local child
-processes that write synthetic receipts.
-
-Set `VOICE_PERSONAS_FILE` to an optional JSON file with `overrides` for stock personas, or a `custom` map for named roles. For example, `{"custom":{"scheduler":{"base":"calm-receptionist","label":"Scheduler","promptStyle":"Collect the caller’s preferred contact times."}}}`. Assign the custom role with `GUEST_PERSONA=scheduler`. Lane permissions continue to govern access to tools and private data.
+`npm test` exercises the worker through injected adapters and local child processes that write synthetic receipts (`test/callback.test.js` requires POSIX directory `fsync`, so its 4 tests are skipped on Windows).
