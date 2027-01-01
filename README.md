@@ -1,6 +1,6 @@
 # Call Agent (Voice Agent Bridge)
 
-A three-lane telephony assistant handling owner inbound tasks, screened external/guest calls, and approval-gated outbound calls — with configurable per-lane provider routing (Gemini Live and ElevenLabs failover), a 3-persona stock voice registry (no voice clone required), dual-output spoken briefs plus structured JSON/Markdown logs, and unified per-contact call + WhatsApp memory.
+A three-lane telephony assistant handling owner inbound tasks, screened external/guest calls, and approval-gated outbound calls, with configurable per-lane provider routing (Gemini Live and ElevenLabs failover), a 3-persona stock voice registry (no voice clone required), dual-output spoken briefs plus structured JSON/Markdown logs, and unified per-contact call + WhatsApp memory.
 
 The standalone edition grew out of the telephony bridge in the [Digital Brain project](https://brain.mohammed-km.in). It connects Twilio or Plivo to Gemini Live, ElevenLabs Conversational AI, or OpenAI Realtime with strict code-enforced lane isolation and automatic sensitive-field redaction. For direct browser WebRTC voice (no PSTN latency), see the companion [Live Voice Assistant](https://github.com/mohd-km/live-voice-assistant) ([talk.mohammed-km.in](https://talk.mohammed-km.in)).
 
@@ -44,7 +44,7 @@ Three standalone, zero-dependency modules reinforce outbound safety, provider re
 
 ## 3-Persona Stock Registry (No Voice Clone Required)
 
-The bridge ships with 3 stock personas in `src/personas.js` that work immediately with standard provider voices — no voice cloning required:
+The bridge ships with 3 stock personas in `src/personas.js` that work immediately with standard provider voices, no voice cloning required:
 
 1. **`executive-assistant`** (default for `owner`): concise, calm, result-first tone (`Aoede` on Gemini Live, stock Rachel on ElevenLabs, `alloy` on Realtime).
 2. **`calm-receptionist`** (default for `guest` / `external`): warm, measured, polite, boundary-clear tone (`Kore` on Gemini Live, stock Sarah on ElevenLabs, `shimmer` on Realtime).
@@ -76,6 +76,33 @@ Every call and assistant turn produces two synchronized outputs (`src/dual-outpu
 
 - **Spoken brief**: a concise, speech-ready plain-English summary (free of Markdown symbols) suitable for instant voice readback or push notification.
 - **Structured written log**: both a machine-readable JSON record and a formatted Markdown log containing `callId`, `lane`, `providerUsed`, `usedFallback`, `fallbackReason`, `persona`, `decisions`, `actionItems`, `transcript`, and timestamps, persisted atomically to `DATA_DIR/<lane>-summaries/`.
+
+## Configuration
+
+All settings are environment variables. Copy `.env.example` to `.env` and fill in what you use. Nothing is required for demo mode.
+
+| Variable | Purpose |
+|---|---|
+| `TELEPHONY_PROVIDER`, `TELEPHONY_AUTH_TOKEN` | Twilio or Plivo, and the token used to verify signed webhooks |
+| `PUBLIC_BASE_URL` | Your public HTTPS origin, used for signature validation |
+| `OWNER_PHONE_NUMBERS` | Comma-separated E.164 numbers treated as the owner lane |
+| `VOICE_PROVIDER`, `LANE_ROUTING` | Voice backend and per-lane primary and fallback order |
+| `VOICE_API_KEY`, `VOICE_AGENT_ID`, `VOICE_GUEST_AGENT_ID` | Primary ElevenLabs account |
+| `VOICE_API_KEY_SECONDARY`, `VOICE_AGENT_ID_SECONDARY` | Optional second ElevenLabs account, tried after the primary |
+| `GEMINI_API_KEY`, `GEMINI_LIVE_MODEL` | Gemini Live, the last step of the account waterfall |
+| `EXTERNAL_DESK_TOOL_TOKENS` | Comma-separated bearer tokens allowed to call tools from an external desk |
+| `OWNER_PERSONA`, `GUEST_PERSONA`, `EXTERNAL_PERSONA`, `OUTBOUND_PERSONA`, `CUSTOM_VOICE_ID` | Stock personas and voice override |
+| `DATA_DIR`, `PUBLIC_FAQ_FILE`, `CONTACTS_FILE` | Where call records, public answers and contacts live |
+
+## Phone Operator Primitives
+
+Standalone, zero-dependency modules with every backend injected, so you wire them to your own systems:
+
+- **Run controls (`src/phone-operator.js`)**: `createRunControls({ steer, inspect, diff })` gives `steer_run`, `xray_run` and `diff_summary`. Each returns one short, speech-ready line with links and markup stripped.
+- **Quick lookup and shortcuts**: `createQuickLookup()` answers 10 local topics (hours, location, pricing, booking, contact, callback, languages, privacy, identity, help) with no model call, and `createShortcuts()` handles goodbye, repeat, hold and lookups before the model sees the turn.
+- **Clean hang-up**: `buildHangupTwiml()` ends with a trailing `<Hangup/>`, and `createHangupController()` waits for a 2800 ms audio floor before the REST teardown so the goodbye is never clipped.
+- **Task whispers**: `createTaskWhispers()` speaks deduplicated background updates every 5 seconds, pauses while the brain is busy and defers while audio is still playing.
+- **Account waterfall (`src/account-waterfall.js`)**: `buildAccountPlan()` and `runAccountWaterfall()` try the primary ElevenLabs account, then a secondary one, then Gemini Live. `createDeskToolAuth()` checks bearer tokens in constant time for external desk tool calls.
 
 ## Architecture
 
@@ -208,9 +235,9 @@ flowchart LR
 
 `voice-agent-bridge` works standalone out of the box, and connects cleanly with three sibling Digital Brain apps when you want a full voice + CRM + task workflow:
 
-- **[Live Voice Assistant (`live-voice-assistant`)](https://github.com/mohd-km/live-voice-assistant)** ([talk.mohammed-km.in](https://talk.mohammed-km.in)) — Browser WebRTC voice companion for zero-PSTN-latency conversations. Connect them by pointing both apps at the same `DATA_DIR` or shared Digital Brain folder so tasks and spoken briefs stay aligned between phone calls and browser voice sessions.
-- **[Personal Network & People Graph (`people-network`)](https://github.com/mohd-km/people-network)** ([people.mohammed-km.in](https://people.mohammed-km.in)) — Supplies the trusted contact directory (`CONTACTS_FILE`) and relationship context. Export your contacts JSON from `people-network` to `CONTACTS_FILE` so incoming callers resolve cleanly to name, company, and role, and feed post-call structured logs back into contact timelines.
-- **[Personal Agent Memory Hub (`memory-hub`)](https://github.com/mohd-km/memory-hub)** ([hub.mohammed-km.in](https://hub.mohammed-km.in)) — Central inbox for tasks, approvals, and async job tracking. Point `LOCAL_HUB_DIR` at your Memory Hub workspace (or read `DATA_DIR/{tasks,reminders,queue,guest-inbox,*-summaries}`) so owner tasks, guest messages, dual-output call logs, and approval-gated outbound callbacks flow directly into your daily hub.
+- **[Live Voice Assistant (`live-voice-assistant`)](https://github.com/mohd-km/live-voice-assistant)** ([talk.mohammed-km.in](https://talk.mohammed-km.in)), Browser WebRTC voice companion for zero-PSTN-latency conversations. Connect them by pointing both apps at the same `DATA_DIR` or shared Digital Brain folder so tasks and spoken briefs stay aligned between phone calls and browser voice sessions.
+- **[Personal Network & People Graph (`people-network`)](https://github.com/mohd-km/people-network)** ([people.mohammed-km.in](https://people.mohammed-km.in)), Supplies the trusted contact directory (`CONTACTS_FILE`) and relationship context. Export your contacts JSON from `people-network` to `CONTACTS_FILE` so incoming callers resolve cleanly to name, company, and role, and feed post-call structured logs back into contact timelines.
+- **[Personal Agent Memory Hub (`memory-hub`)](https://github.com/mohd-km/memory-hub)** ([hub.mohammed-km.in](https://hub.mohammed-km.in)), Central inbox for tasks, approvals, and async job tracking. Point `LOCAL_HUB_DIR` at your Memory Hub workspace (or read `DATA_DIR/{tasks,reminders,queue,guest-inbox,*-summaries}`) so owner tasks, guest messages, dual-output call logs, and approval-gated outbound callbacks flow directly into your daily hub.
 
 ## How it connects to the Digital Brain
 
