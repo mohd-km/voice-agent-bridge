@@ -63,6 +63,9 @@ export async function readConfig(env = process.env) {
     laneRouting, personas,
     geminiKey: env.GEMINI_API_KEY?.trim() || '',
     geminiModel: env.GEMINI_LIVE_MODEL?.trim() || 'gemini-2.0-flash-live-001',
+    voiceKeySecondary: env.VOICE_API_KEY_SECONDARY?.trim() || '',
+    ownerAgentSecondary: env.VOICE_AGENT_ID_SECONDARY?.trim() || '',
+    externalDeskToolTokens: env.EXTERNAL_DESK_TOOL_TOKENS?.trim() || env.EXTERNAL_DESK_TOOL_TOKEN?.trim() || '',
   };
   if (voice === 'elevenlabs') {
     config.voiceKey = required('VOICE_API_KEY');

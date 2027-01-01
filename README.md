@@ -96,13 +96,14 @@ All settings are environment variables. Copy `.env.example` to `.env` and fill i
 
 ## Phone Operator Primitives
 
-Standalone, zero-dependency modules with every backend injected, so you wire them to your own systems:
+Both `src/phone-operator.js` and `src/account-waterfall.js` are wired directly into `src/server.js` with full backward compatibility when secondary credentials or operator callbacks are unset:
 
-- **Run controls (`src/phone-operator.js`)**: `createRunControls({ steer, inspect, diff })` gives `steer_run`, `xray_run` and `diff_summary`. Each returns one short, speech-ready line with links and markup stripped.
-- **Quick lookup and shortcuts**: `createQuickLookup()` answers 10 local topics (hours, location, pricing, booking, contact, callback, languages, privacy, identity, help) with no model call, and `createShortcuts()` handles goodbye, repeat, hold and lookups before the model sees the turn.
-- **Clean hang-up**: `buildHangupTwiml()` ends with a trailing `<Hangup/>`, and `createHangupController()` waits for a 2800 ms audio floor before the REST teardown so the goodbye is never clipped.
-- **Task whispers**: `createTaskWhispers()` speaks deduplicated background updates every 5 seconds, pauses while the brain is busy and defers while audio is still playing.
-- **Account waterfall (`src/account-waterfall.js`)**: `buildAccountPlan()` and `runAccountWaterfall()` try the primary ElevenLabs account, then a secondary one, then Gemini Live. `createDeskToolAuth()` checks bearer tokens in constant time for external desk tool calls.
+- **Run controls (`src/phone-operator.js`)**: `createRunControls({ steer, inspect, diff })` provides `steer_run`, `xray_run` and `diff_summary`, exposed on `POST /desk/tools`. Each returns one short, speech-ready line with links and markup stripped.
+- **Quick lookup and pre-LLM shortcuts**: `createQuickLookup()` answers 10 local topics (hours, location, pricing, booking, contact, callback, languages, privacy, identity, help) with no model call, and `createShortcuts()` matches goodbye, repeat, hold and lookups on caller turns before the model replies.
+- **Clean hang-up**: `buildHangupTwiml()` ends with a trailing `<Hangup/>` (used on `POST /webhook` with `OperatorAction=hangup`, `POST /desk/tools` with `tool: "hangup"`, and goodbye shortcuts), and `createHangupController()` waits for a 2800 ms audio floor before teardown so the goodbye is never clipped.
+- **Task whispers**: `createTaskWhispers()` runs per active call on a 5-second interval, deduplicates updates, pauses while the brain is busy and defers while audio is still playing. Queue updates through `POST /desk/tools` with `tool: "whisper"`.
+- **Account waterfall (`src/account-waterfall.js`)**: when `VOICE_API_KEY_SECONDARY` and `VOICE_AGENT_ID_SECONDARY` are configured, `buildAccountPlan()` and `runAccountWaterfall()` try the primary ElevenLabs account, then the secondary ElevenLabs account, then Gemini Live. `GET /health` reports active `accountSlots` and `deskAuthConfigured`.
+- **External desk bearer auth**: `createDeskToolAuth()` guards `POST /desk/tools` with constant-time bearer token verification against `EXTERNAL_DESK_TOOL_TOKENS` (comma-separated for zero-downtime rotation). Unconfigured desks fail closed with HTTP `503`.
 
 ## Architecture
 
